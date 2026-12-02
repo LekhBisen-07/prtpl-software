@@ -1,0 +1,229 @@
+<meta charset="UTF-8">
+<title>PRTPL — Vehicle Database</title>
+<link rel="stylesheet" href="styles.css">
+<link rel="stylesheet" href="app.css">
+<link rel="stylesheet" href="fonts/fonts.css">
+
+<!-- One-time intro: brand appears in the centre, then flies to the top-left logo -->
+<div class="intro" id="intro">
+  <div class="intro-bg" id="introBg"></div>
+  <div class="intro-brand" id="introBrand" aria-label="PRTPL"></div>
+</div>
+
+<!-- Background layers -->
+<div class="sky" id="sky"></div>
+<div class="stars" id="stars"></div>
+<div class="highway" id="highway">
+  <div class="road-line"></div>
+  <div class="road-line delay"></div>
+  <div class="road-line delay2"></div>
+</div>
+<div class="mountains" id="mountains"></div>
+<canvas id="particles"></canvas>
+<div class="truck-layer" id="truckLayer"></div>
+
+<!-- Navigation -->
+<nav class="nav">
+  <div class="logo" id="logo" role="button" aria-label="PRTPL home">
+    <span class="logo-mark" aria-hidden="true"><svg viewBox="0 0 64 64"><defs><linearGradient id="lg" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#ff7a3d"/><stop offset="1" stop-color="#ff4d00"/></linearGradient></defs><rect x="2" y="2" width="60" height="60" rx="14" fill="#0d0d15" stroke="url(#lg)" stroke-width="2.5"/><rect x="17" y="15" width="7.5" height="34" rx="2" fill="url(#lg)"/><path d="M24.5 18.75 H35.5 A9 9 0 0 1 35.5 36.75 H24.5" fill="none" stroke="url(#lg)" stroke-width="7.5" stroke-linejoin="round"/><line x1="17" y1="53" x2="47" y2="53" stroke="#ffffff" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round"/></svg></span>
+    <span class="logo-text" id="logoText"></span>
+  </div>
+  <ul>
+    <li data-page="dashboard" class="active">Dashboard</li>
+    <li data-page="database">Database</li>
+    <li data-page="vehicles">Vehicles</li>
+    <li data-page="settings">Settings</li>
+  </ul>
+</nav>
+
+<!-- PAGE: DASHBOARD -->
+<section class="page active" id="dashboard">
+  <div class="page-header">
+    <h2>Dashboard</h2>
+    <p>Fleet control centre · PRTPL</p>
+  </div>
+  <div class="stat-grid">
+    <div class="panel stat"><div class="n" data-stat="veh">0</div><div class="l">Vehicles</div></div>
+    <div class="panel stat"><div class="n" data-stat="drv">0</div><div class="l">Drivers</div></div>
+    <div class="panel stat"><div class="n" data-stat="inc">0</div><div class="l">Incharges</div></div>
+    <div class="panel stat"><div class="n" data-stat="cols">0</div><div class="l">Columns</div></div>
+  </div>
+  <div class="two">
+    <div class="panel"><h3>Vehicles per incharge</h3><div class="bl" id="rep-inc"></div></div>
+    <div class="panel"><h3>Vehicles per driver</h3><div class="bl" id="rep-drv"></div></div>
+    <div class="panel"><h3>Column completeness</h3><div class="bl" id="rep-col"></div></div>
+    <div class="panel"><h3>Latest activity</h3><div class="log" id="recentLog"></div></div>
+  </div>
+  <div class="cta-row"><span class="cta" data-go="vehicles">Open Vehicles →</span></div>
+  <p class="mode" id="modeNote" hidden style="text-align:center;margin-top:1rem">Session only: this browser cannot save data.</p>
+</section>
+
+<!-- PAGE: DATABASE (options) -->
+<section class="page" id="database">
+  <div class="page-header">
+    <h2>Database</h2>
+    <p>Where every record lives.</p>
+  </div>
+  <div class="fleet-grid">
+    <a class="truck-card" href="#" data-go="vehicles">
+      <div class="truck-visual"><svg viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="4" width="18" height="16" rx="3"/><path d="M3 9h18M9 4v16"/></svg></div>
+      <h3>Vehicle records</h3>
+      <p>Search, modify and delete vehicles. Add columns for extra details.</p>
+    </a>
+    <a class="truck-card" href="#" data-go="entry">
+      <div class="truck-visual"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14"/></svg></div>
+      <h3>New entry</h3>
+      <p>Register a vehicle with its driver and incharge.</p>
+    </a>
+    <a class="truck-card" href="#" data-go="upload">
+      <div class="truck-visual"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M12 15V4M7 9l5-5 5 5"/><path d="M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg></div>
+      <h3>Excel upload</h3>
+      <p>Bulk update by Vehicle No, or add new rows.</p>
+    </a>
+    <a class="truck-card" href="#" data-go="log">
+      <div class="truck-visual"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 4h11l3 3v13H5z"/><path d="M9 11h6M9 15h6M9 7h3"/></svg></div>
+      <h3>Activity log</h3>
+      <p>Every change, with time stamps.</p>
+    </a>
+  </div>
+</section>
+
+<!-- PAGE: VEHICLE RECORDS -->
+<section class="page" id="vehicles">
+  <div class="head-row">
+    <div><span class="kicker">Database · Records</span><h2>Vehicle records</h2></div>
+    <div class="row">
+      <button class="btn warn" type="button" id="btnAddCol">+ Add column</button>
+      <button class="btn primary" type="button" data-go="entry">+ New entry</button>
+    </div>
+  </div>
+  <div class="toolbar">
+    <input class="input" id="q" type="search" placeholder="Search vehicle, driver, incharge or any column…" aria-label="Search">
+    <span class="count" id="cnt"></span>
+  </div>
+  <div class="tbl-wrap"><table id="tbl"><thead></thead><tbody></tbody></table></div>
+</section>
+
+<!-- PAGE: NEW ENTRY -->
+<section class="page" id="entry">
+  <div class="head-row">
+    <div><span class="kicker">Database · Entry</span><h2>New vehicle entry</h2></div>
+    <button class="btn" type="button" data-go="database">← Database</button>
+  </div>
+  <div class="panel">
+    <form id="entryForm" novalidate>
+      <div class="form-grid" id="entryFields"></div>
+      <div class="err" id="entryErr"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:.6rem">
+        <button type="reset" class="btn" id="entryReset">Clear</button>
+        <button type="submit" class="btn primary">Save vehicle</button>
+      </div>
+    </form>
+  </div>
+</section>
+
+<!-- PAGE: EXCEL UPLOAD -->
+<section class="page" id="upload">
+  <div class="head-row">
+    <div><span class="kicker">Database · Bulk</span><h2>Excel upload</h2></div>
+    <button class="btn" type="button" data-go="database">← Database</button>
+  </div>
+  <div class="panel">
+    <label class="drop" id="drop" tabindex="0">
+      <input type="file" id="file" accept=".xlsx,.xls,.csv" hidden>
+      <div class="ico" aria-hidden="true">⬆</div>
+      <div class="big">Drop an Excel or CSV file here</div>
+      <div class="muted" style="margin-top:.6rem">or click to choose. Vehicle No is the unique key: matching vehicles are updated, new ones are added.</div>
+    </label>
+    <p class="hint">Recognised headers: <b>Sr No</b>, <b>Vehicle No</b>, <b>Driver</b>, <b>Incharge</b>. Any other header becomes a column, created if it does not exist yet.</p>
+    <div id="upPreview" hidden style="margin-top:1.2rem">
+      <div class="chips" id="upChips"></div>
+      <div class="row" style="justify-content:flex-end;margin-top:1.2rem">
+        <button class="btn" type="button" id="upCancel">Cancel</button>
+        <button class="btn primary" type="button" id="upCommit">Import rows</button>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- PAGE: ACTIVITY LOG -->
+<section class="page" id="log">
+  <div class="head-row">
+    <div><span class="kicker">Database · Audit</span><h2>Activity log</h2></div>
+    <div class="row">
+      <button class="btn" type="button" data-go="database">← Database</button>
+      <button class="btn danger sm" type="button" id="logClear">Clear log</button>
+    </div>
+  </div>
+  <div class="log" id="logList"></div>
+</section>
+
+<!-- PAGE: SETTINGS (theme, from the reference design) -->
+<section class="page" id="settings">
+  <div class="page-header">
+    <h2>Settings</h2>
+    <p>Customise the look. Changes apply instantly and are remembered.</p>
+  </div>
+  <div class="settings-panel">
+    <div class="set-row">
+      <div class="set-info"><h4>Animations</h4><p>Turn all motion on or off.</p></div>
+      <button class="switch" id="animSwitch" role="switch" aria-checked="true" aria-label="Animations"><span></span></button>
+    </div>
+    <div class="set-row" id="styleRow">
+      <div class="set-info"><h4>Animation Style</h4><p>How lively the motion feels.</p></div>
+      <div class="seg" id="animStyle">
+        <button data-v="calm">Calm</button>
+        <button data-v="smooth">Smooth</button>
+        <button data-v="energetic">Energetic</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <div class="set-info"><h4>Theme Colour</h4><p>Accent used across the site.</p></div>
+      <div class="swatches" id="accentPicks">
+        <span style="--c:#ff4d00" data-accent="orange" title="Orange"></span>
+        <span style="--c:#00e5ff" data-accent="cyan" title="Cyan"></span>
+        <span style="--c:#a855f7" data-accent="purple" title="Purple"></span>
+        <span style="--c:#22c55e" data-accent="green" title="Green"></span>
+        <span style="--c:#f59e0b" data-accent="gold" title="Gold"></span>
+        <span style="--c:#ef4444" data-accent="red" title="Red"></span>
+      </div>
+    </div>
+    <div class="set-row">
+      <div class="set-info"><h4>Background</h4><p>Sky and mood of the scene.</p></div>
+      <div class="seg" id="bgPicks">
+        <button data-v="dusk">Dusk</button>
+        <button data-v="night">Night</button>
+        <button data-v="slate">Slate</button>
+      </div>
+    </div>
+    <div class="set-row">
+      <div class="set-info"><h4>Reset</h4><p>Back to the default look.</p></div>
+      <button class="reset-btn" id="resetTheme">Reset</button>
+    </div>
+  </div>
+</section>
+
+<!-- Ambient sound toggle -->
+<button class="sound-toggle" id="soundToggle" title="Toggle ambient">
+  <span>♪</span>
+</button>
+
+<!-- Modal and toast -->
+<div class="modal" id="modal" hidden>
+  <div class="sheet" role="dialog" aria-modal="true" aria-labelledby="mTitle">
+    <h3 id="mTitle"></h3>
+    <form id="mForm" novalidate>
+      <div class="form-grid" id="mFields"></div>
+      <div class="err" id="mErr"></div>
+      <div class="foot">
+        <button type="button" class="btn" id="mCancel">Cancel</button>
+        <button type="submit" class="btn primary" id="mOk">Save</button>
+      </div>
+    </form>
+  </div>
+</div>
+<div id="toast" role="status"></div>
+
+<script src="vendor/xlsx.full.min.js"></script>
+<script src="script.js"></script>
+<script src="app.js"></script>

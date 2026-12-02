@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" width="64" height="64">
+  <defs>
+    <linearGradient id="prtplGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0" stop-color="#ff7a3d"/>
+      <stop offset="1" stop-color="#ff4d00"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="14" fill="#0d0d15" stroke="url(#prtplGrad)" stroke-width="2.5"/>
+  <!-- P: stem and bowl share one colour so the mark reads clearly at small sizes -->
+  <rect x="17" y="15" width="7.5" height="34" rx="2" fill="url(#prtplGrad)"/>
+  <path d="M24.5 18.75 H35.5 A9 9 0 0 1 35.5 36.75 H24.5" fill="none" stroke="url(#prtplGrad)" stroke-width="7.5" stroke-linejoin="round"/>
+  <!-- road line under the P -->
+  <line x1="17" y1="53" x2="47" y2="53" stroke="#ffffff" stroke-opacity="0.55" stroke-width="2" stroke-dasharray="5 4" stroke-linecap="round"/>
+</svg>
