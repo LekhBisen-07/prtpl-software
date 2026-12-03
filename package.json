@@ -72,7 +72,7 @@
     "publish": [
       {
         "provider": "github",
-        "owner": "YOUR_GITHUB_USERNAME",
+        "owner": "LekhBisen-07",
         "repo": "prtpl-software"
       }
     ]
