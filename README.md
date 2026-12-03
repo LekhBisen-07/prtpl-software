@@ -11,6 +11,16 @@ Requirements: Node.js 18 or newer.
     npm install
     npm start
 
+## Database setup (PostgreSQL)
+
+1. Install PostgreSQL on the office PC (postgresql.org). Note the `postgres` admin password.
+2. In pgAdmin, open the Query Tool on the `postgres` database and run
+   `database/01-create-database.sql` (change the password in it first).
+3. Open the Query Tool on the `prtpl` database and run `database/02-create-tables.sql`.
+4. Create the settings file `prtpl-db.json` in the PRTPL app data folder
+   (`%APPDATA%\PRTPL\` on Windows). Copy `database/prtpl-db.example.json` and fill in the
+   password you set in step 2. If the path is wrong, the app shows the exact path it expects.
+
 ## Build an installer
 
     npm run dist
@@ -28,7 +38,10 @@ Installers are written to the `dist/` folder:
     src/styles.css     Base theme (PRTPL colours, glass panels, background)
     src/app.css        Database screens, forms, tables, PRTPL header logo
     src/script.js      Intro animation, header brand, theme settings
-    src/app.js         Vehicle data, Excel import, log
+    src/app.js         Vehicle screens, Excel import, log (uses the database)
+    db.js              PostgreSQL access (main process only)
+    preload.js         Safe bridge between the page and db.js
+    database/          SQL setup scripts and settings example
     src/vendor/        Bundled xlsx library (works offline)
     src/assets/logo.svg  PRTPL logo mark
     build/             App icons (icon.ico, icon.png, icon.svg)

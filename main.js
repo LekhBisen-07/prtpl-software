@@ -3,7 +3,8 @@
 //  Opens the app window and checks GitHub Releases for updates.
 // =====================================================
 const path = require('path');
-const { app, BrowserWindow, Menu, shell, dialog } = require('electron');
+const { app, BrowserWindow, Menu, shell, dialog, ipcMain } = require('electron');
+const db = require('./db');
 
 let autoUpdater = null;
 try {
@@ -26,7 +27,8 @@ function createWindow() {
     webPreferences: {
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: true
+      sandbox: true,
+      preload: path.join(__dirname, 'preload.js')
     }
   });
 
@@ -118,6 +120,44 @@ function checkForUpdates(userInitiated) {
   });
 }
 
+// ----- Database bridge: the page asks, this process talks to PostgreSQL -----
+function isAppPage(event) {
+  try { return new URL(event.senderFrame.url).protocol === 'file:'; } catch (e) { return false; }
+}
+
+function friendlyDbError(err) {
+  const code = err && err.code;
+  if (code === 'ECONNREFUSED') return 'Cannot reach the database. Check that PostgreSQL is running and that prtpl-db.json has the right host and port.';
+  if (code === '28P01') return 'Database login failed. Check the user and password in prtpl-db.json.';
+  if (code === '3D000') return 'The prtpl database does not exist. Run database/01-create-database.sql first.';
+  if (code === '42P01') return 'A database table is missing. Run database/02-create-tables.sql first.';
+  if (code === 'ENOTFOUND') return 'The database host name cannot be found. Check host in prtpl-db.json.';
+  return (err && err.message) || 'Unknown database error.';
+}
+
+function handleDb(channel, fn) {
+  ipcMain.handle(channel, async (event, ...args) => {
+    if (!isAppPage(event)) return { ok: false, error: 'Not allowed.' };
+    try {
+      return { ok: true, data: await fn(...args) };
+    } catch (err) {
+      console.error('[db]', channel, err);
+      return { ok: false, error: friendlyDbError(err) };
+    }
+  });
+}
+
+function registerDbHandlers() {
+  handleDb('db:loadAll', () => db.loadAll());
+  handleDb('db:test', () => db.testConnection());
+  handleDb('db:addVehicle', values => db.addVehicle(values));
+  handleDb('db:updateVehicle', (id, values) => db.updateVehicle(id, values));
+  handleDb('db:deleteVehicle', id => db.deleteVehicle(id));
+  handleDb('db:addColumn', (label, type) => db.addColumn(label, type));
+  handleDb('db:importVehicles', payload => db.importVehicles(payload));
+  handleDb('db:clearLog', () => db.clearLog());
+}
+
 // Single instance: a second launch focuses the existing window.
 const gotLock = app.requestSingleInstanceLock();
 if (!gotLock) {
@@ -132,10 +172,12 @@ if (!gotLock) {
 
   app.whenReady().then(() => {
     buildMenu();
+    registerDbHandlers();
     createWindow();
     setupUpdater();
     app.on('activate', () => { if (BrowserWindow.getAllWindows().length === 0) createWindow(); });
   });
 
   app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit(); });
+  app.on('before-quit', () => { db.close().catch(() => {}); });
 }

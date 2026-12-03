@@ -1,7 +1,7 @@
 {
   "name": "prtpl",
   "productName": "PRTPL",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "PRTPL Vehicle Database — fleet records, Excel import and activity log.",
   "author": "Prithvi Realcon & Transportation Private Limited",
   "license": "UNLICENSED",
@@ -13,7 +13,8 @@
     "release": "electron-builder --publish always"
   },
   "dependencies": {
-    "electron-updater": "^6.3.0"
+    "electron-updater": "^6.3.0",
+    "pg": "^8.13.0"
   },
   "devDependencies": {
     "electron": "^33.0.0",
@@ -29,6 +30,8 @@
     },
     "files": [
       "main.js",
+      "db.js",
+      "preload.js",
       "src/**/*",
       "build/icon.*",
       "package.json"

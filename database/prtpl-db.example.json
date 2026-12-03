@@ -1,0 +1,7 @@
+{
+  "host": "localhost",
+  "port": 5432,
+  "database": "prtpl",
+  "user": "prtpl_app",
+  "password": "PUT_THE_PRTPL_APP_PASSWORD_HERE"
+}

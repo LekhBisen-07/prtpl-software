@@ -1,18 +1,12 @@
 /* =====================================================
-   PRTPL VEHICLE DATABASE — app logic (v1.0.0)
-   Loads after script.js. Theme, intro, cursor, nav and settings
-   come from script.js; this file adds the vehicle data and pages.
+   PRTPL VEHICLE DATABASE — app logic (v1.1.0)
+   Data lives in PostgreSQL. This page reads and writes it only through
+   window.prtplDb (preload.js → main.js → db.js).
    ===================================================== */
 (function () {
   'use strict';
 
-  const DB_KEY = 'prtpl-vehicle-db-v1';
-  const CORE = [
-    { key: 'sr', label: 'Sr No', type: 'number' },
-    { key: 'vehicleNo', label: 'Vehicle No', type: 'text', required: true },
-    { key: 'driver', label: 'Driver', type: 'text' },
-    { key: 'incharge', label: 'Incharge', type: 'text' }
-  ];
+  const api = window.prtplDb;
   const NAV_ORDER = ['dashboard', 'database', 'vehicles', 'settings'];
   const PARENT = { entry: 'database', upload: 'database', log: 'database' };
   const TAGS = { add: 'Add', edit: 'Modify', del: 'Delete', col: 'Column', up: 'Upload' };
@@ -23,41 +17,14 @@
     incharge: ['incharge', 'inchargename', 'in-charge', 'incharg']
   };
 
-  let db = load();
+  // Cached copy of the database, refreshed after every change.
+  let state = { columns: [], rows: [], log: [] };
   let pending = null;
-  let memOnly = false;
-
-  /* ---------- storage ---------- */
-  function fresh() { return { columns: CORE.map(c => ({ ...c })), rows: [], log: [] }; }
-  function load() {
-    try {
-      const raw = localStorage.getItem(DB_KEY);
-      if (raw) {
-        const d = JSON.parse(raw);
-        if (d && Array.isArray(d.columns) && Array.isArray(d.rows)) {
-          d.log = Array.isArray(d.log) ? d.log : [];
-          return d;
-        }
-      }
-    } catch (e) { /* storage blocked: use a session copy */ }
-    return fresh();
-  }
-  function persist() {
-    try { localStorage.setItem(DB_KEY, JSON.stringify(db)); } catch (e) { memOnly = true; }
-    const note = document.getElementById('modeNote');
-    if (note) note.hidden = !memOnly;
-  }
 
   /* ---------- helpers ---------- */
-  function uid() { return Date.now().toString(36) + Math.random().toString(36).slice(2, 7); }
   function normVeh(v) { return String(v == null ? '' : v).trim().toUpperCase().replace(/\s+/g, ' '); }
-  function findVeh(v) { const n = normVeh(v); return n ? db.rows.find(r => normVeh(r.vehicleNo) === n) : null; }
-  function nextSr() { return db.rows.reduce((m, r) => Math.max(m, Number(r.sr) || 0), 0) + 1; }
-  function logEvent(tag, action, detail) {
-    db.log.unshift({ t: new Date().toISOString(), tag, action, detail });
-    if (db.log.length > 500) db.log.length = 500;
-    persist();
-  }
+  function findVeh(v) { const n = normVeh(v); return n ? state.rows.find(r => normVeh(r.vehicleNo) === n) : null; }
+  function nextSr() { return state.rows.reduce((m, r) => Math.max(m, Number(r.sr) || 0), 0) + 1; }
   function toast(msg) {
     const t = document.getElementById('toast');
     if (!t) return;
@@ -109,6 +76,35 @@
     return out;
   }
 
+  /* ---------- database calls ---------- */
+  // Reload everything from the database. Shows an offline note if it fails.
+  async function refresh() {
+    try {
+      state = await api.loadAll();
+      setDbStatus(true);
+    } catch (err) {
+      setDbStatus(false, err.message);
+    }
+    renderAll();
+  }
+  function setDbStatus(ok, msg) {
+    const note = $('#modeNote');
+    if (!note) return;
+    note.hidden = ok;
+    note.textContent = ok ? '' : 'Database offline. ' + (msg || '');
+  }
+  // Runs a change, then reloads. Resolves to an error message, or null on success.
+  async function apiCall(fn) {
+    try {
+      const r = await fn();
+      if (r && r.error) return r.error;
+      await refresh();
+      return null;
+    } catch (err) {
+      return err.message;
+    }
+  }
+
   /* ---------- modal ---------- */
   function openModal(title, fields, onSubmit, okLabel, danger) {
     $('#mTitle').textContent = title;
@@ -123,9 +119,11 @@
     $('#modal').hidden = false;
     const first = box.querySelector('input,select');
     if (first) setTimeout(() => first.focus(), 40);
-    $('#mForm').onsubmit = e => {
+    $('#mForm').onsubmit = async e => {
       e.preventDefault();
-      const err = onSubmit(readFields(box));
+      ok.disabled = true;
+      const err = await onSubmit(readFields(box));
+      ok.disabled = false;
       if (err) { $('#mErr').textContent = err; return; }
       closeModal();
     };
@@ -135,64 +133,36 @@
   $('#modal').addEventListener('click', e => { if (e.target.id === 'modal') closeModal(); });
 
   /* ---------- record actions ---------- */
-  function vehicleFieldsFor(values) {
-    const o = {};
-    db.columns.forEach(c => {
-      if (c.key === 'sr') return;
-      if (values[c.key] !== undefined) o[c.key] = c.type === 'number' && values[c.key] !== '' ? Number(values[c.key]) : values[c.key];
-    });
-    return o;
-  }
-  function addVehicle(values) {
-    const veh = normVeh(values.vehicleNo);
-    if (!veh) return 'Vehicle No is required.';
-    if (findVeh(veh)) return 'Vehicle ' + veh + ' already exists. Use Modify to change it.';
-    const row = { id: uid(), sr: nextSr(), ...vehicleFieldsFor(values), vehicleNo: veh };
-    db.rows.push(row);
-    logEvent('add', 'Vehicle added', veh + (row.driver ? ' · ' + row.driver : ''));
-    renderAll();
-    return null;
-  }
-  function updateVehicle(id, values) {
-    const row = db.rows.find(r => r.id === id);
-    if (!row) return 'Record not found.';
-    const veh = normVeh(values.vehicleNo);
-    if (!veh) return 'Vehicle No is required.';
-    if (db.rows.find(r => r.id !== id && normVeh(r.vehicleNo) === veh)) return 'Vehicle ' + veh + ' already exists in another record.';
-    const before = row.vehicleNo;
-    Object.assign(row, vehicleFieldsFor(values), { vehicleNo: veh });
-    logEvent('edit', 'Vehicle modified', before === veh ? veh : before + ' → ' + veh);
-    renderAll();
-    flashRow(id);
-    return null;
-  }
-  function deleteVehicle(id) {
-    const row = db.rows.find(r => r.id === id);
+  function openEditor(id) {
+    const row = state.rows.find(r => r.id === String(id));
     if (!row) return;
-    db.rows = db.rows.filter(r => r.id !== id);
-    db.rows.sort((a, b) => (Number(a.sr) || 0) - (Number(b.sr) || 0)).forEach((r, i) => { r.sr = i + 1; });
-    logEvent('del', 'Vehicle deleted', row.vehicleNo);
-    renderAll();
-    toast('Vehicle ' + row.vehicleNo + ' deleted');
+    const fields = state.columns.filter(c => c.key !== 'sr').map(c => ({
+      ...c, value: row[c.key] == null ? '' : row[c.key], required: c.key === 'vehicleNo'
+    }));
+    openModal('Modify ' + row.vehicleNo, fields, async vals => {
+      const err = await apiCall(() => api.updateVehicle(id, vals));
+      if (!err) flashRow(id);
+      return err;
+    }, 'Save changes');
   }
-  function slugKey(label) {
-    let base = 'c_' + label.toLowerCase().replace(/[^a-z0-9]+/g, '_').replace(/^_|_$/g, '');
-    if (base === 'c_') base = 'c_field';
-    let k = base, n = 2;
-    while (db.columns.some(c => c.key === k)) k = base + '_' + (n++);
-    return k;
+  function confirmDelete(id) {
+    const row = state.rows.find(r => r.id === String(id));
+    if (!row) return;
+    openModal('Delete ' + row.vehicleNo + '?', [], async () => {
+      const err = await apiCall(() => api.deleteVehicle(id));
+      if (!err) toast('Vehicle ' + row.vehicleNo + ' deleted');
+      return err;
+    }, 'Delete', true);
+    $('#mFields').append(el('p', { class: 'muted', text: 'This removes the vehicle record. This cannot be undone.' }));
   }
-  function addColumn(label, type, options) {
-    label = String(label || '').trim();
-    if (!label) return 'Column name is required.';
-    if (db.columns.some(c => c.label.toLowerCase() === label.toLowerCase())) return 'A column named "' + label + '" already exists.';
-    const col = { key: slugKey(label), label, type: type || 'text', custom: true };
-    if (type === 'select') col.options = options || [];
-    db.columns.push(col);
-    logEvent('col', 'Column added', label + ' (' + col.type + ')');
-    renderAll();
-    return null;
-  }
+  $('#btnAddCol').addEventListener('click', () => {
+    openModal('Add a new column', [
+      { key: 'name', label: 'Column name', type: 'text', required: true },
+      { key: 'type', label: 'Type', type: 'select', value: 'text', options: [
+        { value: 'text', label: 'Text' }, { value: 'number', label: 'Number' }, { value: 'date', label: 'Date' }
+      ] }
+    ], vals => apiCall(() => api.addColumn(vals.name, vals.type)), 'Add column');
+  });
   function flashRow(id) {
     requestAnimationFrame(() => {
       const tr = document.querySelector('tr[data-id="' + id + '"]');
@@ -202,9 +172,9 @@
 
   /* ---------- renderers ---------- */
   function renderStats() {
-    const drivers = new Set(db.rows.map(r => normVeh(r.driver)).filter(Boolean));
-    const incs = new Set(db.rows.map(r => normVeh(r.incharge)).filter(Boolean));
-    const map = { veh: db.rows.length, drv: drivers.size, inc: incs.size, cols: db.columns.length };
+    const drivers = new Set(state.rows.map(r => normVeh(r.driver)).filter(Boolean));
+    const incs = new Set(state.rows.map(r => normVeh(r.incharge)).filter(Boolean));
+    const map = { veh: state.rows.length, drv: drivers.size, inc: incs.size, cols: state.columns.length };
     $$('[data-stat]').forEach(n => {
       const v = map[n.dataset.stat];
       if (v != null) animateNumber(n, v);
@@ -216,25 +186,24 @@
     thead.textContent = '';
     tbody.textContent = '';
     const hr = el('tr');
-    db.columns.forEach(c => hr.append(el('th', { text: c.label })));
+    state.columns.forEach(c => hr.append(el('th', { text: c.label })));
     hr.append(el('th', { text: 'Actions' }));
     thead.append(hr);
-    const rows = db.rows
-      .filter(r => !q || db.columns.some(c => String(r[c.key] == null ? '' : r[c.key]).toLowerCase().includes(q)))
-      .sort((a, b) => (Number(a.sr) || 0) - (Number(b.sr) || 0));
-    $('#cnt').textContent = rows.length + ' of ' + db.rows.length + ' vehicles';
+    const rows = state.rows
+      .filter(r => !q || state.columns.some(c => String(r[c.key] == null ? '' : r[c.key]).toLowerCase().includes(q)));
+    $('#cnt').textContent = rows.length + ' of ' + state.rows.length + ' vehicles';
     if (!rows.length) {
-      const td = el('td', { colspan: String(db.columns.length + 1), class: 'empty' });
+      const td = el('td', { colspan: String(state.columns.length + 1), class: 'empty' });
       td.append(
-        el('b', { text: db.rows.length ? 'No matches' : 'No vehicles yet' }),
-        el('span', { text: db.rows.length ? 'Try another search term.' : 'Add your first vehicle with New entry, or upload an Excel sheet.' })
+        el('b', { text: state.rows.length ? 'No matches' : 'No vehicles yet' }),
+        el('span', { text: state.rows.length ? 'Try another search term.' : 'Add your first vehicle with New entry, or upload an Excel sheet.' })
       );
       tbody.append(el('tr', null, td));
       return;
     }
     rows.forEach(r => {
       const tr = el('tr', { 'data-id': r.id });
-      db.columns.forEach(c => {
+      state.columns.forEach(c => {
         const v = r[c.key];
         tr.append(el('td', { class: c.key === 'vehicleNo' ? 'veh' : '', text: v == null ? '' : String(v) }));
       });
@@ -247,7 +216,7 @@
   function renderEntryForm() {
     const box = $('#entryFields');
     box.textContent = '';
-    db.columns.forEach((c, i) => {
+    state.columns.forEach((c, i) => {
       if (c.key === 'sr') {
         const w = makeField({ key: 'sr', label: 'Sr No', type: 'number' }, nextSr(), 'e_sr');
         const inp = w.querySelector('input');
@@ -273,18 +242,18 @@
     });
   }
   function renderReports() {
-    const total = db.rows.length;
+    const total = state.rows.length;
     const countBy = k => {
       const m = new Map();
-      db.rows.forEach(r => { const v = (r[k] || '').toString().trim(); if (v) m.set(v, (m.get(v) || 0) + 1); });
+      state.rows.forEach(r => { const v = (r[k] || '').toString().trim(); if (v) m.set(v, (m.get(v) || 0) + 1); });
       return m;
     };
     bars($('#rep-inc'), countBy('incharge'), total);
     bars($('#rep-drv'), countBy('driver'), total, 10);
     const colBox = $('#rep-col');
     colBox.textContent = '';
-    db.columns.forEach(c => {
-      const filled = db.rows.filter(r => r[c.key] != null && String(r[c.key]).trim() !== '').length;
+    state.columns.forEach(c => {
+      const filled = state.rows.filter(r => r[c.key] != null && String(r[c.key]).trim() !== '').length;
       const pct = total ? Math.round(filled / total * 100) : 0;
       const bar = el('i');
       colBox.append(el('div', { class: 'bl' },
@@ -295,11 +264,11 @@
   }
   function logItems(target, limit) {
     target.textContent = '';
-    if (!db.log.length) {
+    if (!state.log.length) {
       target.append(el('div', { class: 'empty' }, el('b', { text: 'Nothing logged yet' }), el('span', { text: 'Changes appear here as you work.' })));
       return;
     }
-    db.log.slice(0, limit || 500).forEach(e => {
+    state.log.slice(0, limit || 500).forEach(e => {
       const when = new Date(e.t);
       target.append(el('div', { class: 'li' },
         el('div', { class: 't', text: when.toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit' }) }),
@@ -310,37 +279,20 @@
   }
   function renderLog() { logItems($('#logList')); logItems($('#recentLog'), 6); }
 
-  /* ---------- editors ---------- */
-  function openEditor(id) {
-    const row = db.rows.find(r => r.id === id);
-    if (!row) return;
-    const fields = db.columns.filter(c => c.key !== 'sr').map(c => ({
-      ...c, value: row[c.key] == null ? '' : row[c.key], required: c.key === 'vehicleNo'
-    }));
-    openModal('Modify ' + row.vehicleNo, fields, vals => updateVehicle(id, vals), 'Save changes');
+  function renderAll() {
+    renderStats();
+    renderDB();
+    renderReports();
+    renderLog();
   }
-  function confirmDelete(id) {
-    const row = db.rows.find(r => r.id === id);
-    if (!row) return;
-    openModal('Delete ' + row.vehicleNo + '?', [], () => { deleteVehicle(id); return null; }, 'Delete', true);
-    $('#mFields').append(el('p', { class: 'muted', text: 'This removes the vehicle record. This cannot be undone.' }));
-  }
-  $('#btnAddCol').addEventListener('click', () => {
-    openModal('Add a new column', [
-      { key: 'name', label: 'Column name', type: 'text', required: true },
-      { key: 'type', label: 'Type', type: 'select', value: 'text', options: [
-        { value: 'text', label: 'Text' }, { value: 'number', label: 'Number' }, { value: 'date', label: 'Date' }
-      ] }
-    ], vals => addColumn(vals.name, vals.type), 'Add column');
-  });
 
   /* ---------- entry ---------- */
-  $('#entryForm').addEventListener('submit', e => {
+  $('#entryForm').addEventListener('submit', async e => {
     e.preventDefault();
     const vals = readFields($('#entryFields'));
-    const err = addVehicle(vals);
     const box = $('#entryErr');
     box.textContent = '';
+    const err = await apiCall(() => api.addVehicle(vals));
     if (err) {
       box.append(err);
       const veh = normVeh(vals.vehicleNo), ex = findVeh(veh);
@@ -370,24 +322,31 @@
         const headers = Object.keys(json[0]);
         const plan = headers.map(h => {
           const core = mapHeader(h);
-          if (core) return { header: h, key: core };
-          const existing = db.columns.find(c => c.label.toLowerCase() === String(h).trim().toLowerCase());
-          return { header: h, key: existing ? existing.key : null, label: String(h).trim(), newCol: !existing };
-        }).filter(p => p.key || p.label);
+          if (core) return { header: h, core };
+          const label = String(h).trim();
+          if (!label) return null;
+          const exists = state.columns.some(c => c.custom && c.label.toLowerCase() === label.toLowerCase());
+          return { header: h, label, newCol: !exists };
+        }).filter(Boolean);
+
         const seen = new Set();
         let valid = 0, bad = 0, dupInFile = 0, upd = 0, add = 0;
         const rows = json.map(j => {
-          const o = {};
-          plan.forEach(p => { if (p.key) o[p.key] = j[p.header]; });
-          const veh = normVeh(o.vehicleNo);
+          const values = {}, extra = {};
+          plan.forEach(p => {
+            if (p.core) { if (p.core !== 'sr') values[p.core] = j[p.header]; }
+            else extra[p.label] = j[p.header];
+          });
+          const veh = normVeh(values.vehicleNo);
           if (!veh) { bad++; return null; }
           if (seen.has(veh)) dupInFile++;
           seen.add(veh);
           valid++;
           if (findVeh(veh)) upd++; else add++;
-          return { values: o, veh };
+          return { veh, driver: values.driver, incharge: values.incharge, extra };
         }).filter(Boolean);
-        pending = { plan, rows, newCols: plan.filter(p => p.newCol) };
+
+        pending = { rows, newCols: plan.filter(p => p.newCol) };
         const chips = $('#upChips');
         chips.textContent = '';
         chips.append(el('span', { class: 'chip' }, 'Rows read ', el('b', { text: String(json.length) })));
@@ -404,41 +363,27 @@
     };
     reader.readAsArrayBuffer(file);
   }
-  function commitUpload() {
+  async function commitUpload() {
     if (!pending) return;
-    let added = 0, updated = 0;
-    pending.newCols.forEach(p => {
-      const exists = db.columns.find(c => c.label.toLowerCase() === p.label.toLowerCase());
-      if (exists) { p.key = exists.key; return; }
-      const col = { key: slugKey(p.label), label: p.label, type: 'text', custom: true };
-      db.columns.push(col);
-      p.key = col.key;
-    });
-    pending.rows.forEach(r => {
-      const vals = {};
-      pending.plan.forEach(p => { if (p.key && r.values[p.key] !== undefined) vals[p.key] = r.values[p.key]; });
-      const ex = findVeh(r.veh);
-      if (ex) {
-        Object.keys(vals).forEach(k => {
-          if (k === 'vehicleNo' || k === 'sr') return;
-          const v = vals[k];
-          if (v !== '' && v != null) ex[k] = v;
-        });
-        updated++;
-      } else {
-        const row = { id: uid(), sr: nextSr(), vehicleNo: r.veh };
-        Object.keys(vals).forEach(k => { if (k !== 'sr' && k !== 'vehicleNo' && vals[k] !== '') row[k] = vals[k]; });
-        db.rows.push(row);
-        added++;
-      }
-    });
-    logEvent('up', 'Excel imported', added + ' added, ' + updated + ' updated');
-    pending = null;
-    $('#upPreview').hidden = true;
-    $('#file').value = '';
-    renderAll();
-    openPage('vehicles');
-    toast(added + ' added · ' + updated + ' updated');
+    const payload = {
+      newColumns: pending.newCols.map(p => ({ label: p.label })),
+      rows: pending.rows.map(r => ({ vehicleNo: r.veh, driver: r.driver, incharge: r.incharge, extra: r.extra }))
+    };
+    const btn = $('#upCommit');
+    btn.disabled = true;
+    try {
+      const res = await api.importVehicles(payload);
+      pending = null;
+      $('#upPreview').hidden = true;
+      $('#file').value = '';
+      await refresh();
+      openPage('vehicles');
+      toast(res.added + ' added · ' + res.updated + ' updated');
+    } catch (err) {
+      toast(err.message);
+    } finally {
+      btn.disabled = false;
+    }
   }
   const drop = $('#drop'), file = $('#file');
   file.addEventListener('change', () => { if (file.files[0]) parseFile(file.files[0]); });
@@ -450,12 +395,10 @@
   $('#upCommit').addEventListener('click', commitUpload);
 
   /* ---------- log ---------- */
-  $('#logClear').addEventListener('click', () => {
-    if (!db.log.length) return;
-    db.log = [];
-    persist();
-    renderLog();
-    toast('Log cleared');
+  $('#logClear').addEventListener('click', async () => {
+    if (!state.log.length) return;
+    const err = await apiCall(() => api.clearLog());
+    toast(err || 'Log cleared');
   });
 
   $('#q').addEventListener('input', renderDB);
@@ -475,13 +418,6 @@
     renderPage(id);
     const page = document.getElementById(id);
     if (page) page.scrollTop = 0;
-  }
-  function renderAll() {
-    persist();
-    renderStats();
-    renderDB();
-    renderReports();
-    renderLog();
   }
 
   // nav and in-page links
@@ -512,6 +448,9 @@
     if (e.key === 'Escape' && !$('#modal').hidden) closeModal();
   });
 
-  renderAll();
-  openPage('dashboard');
+  // start: load from the database, then show the dashboard
+  (async () => {
+    await refresh();
+    openPage('dashboard');
+  })();
 })();
